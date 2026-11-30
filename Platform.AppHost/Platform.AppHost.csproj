@@ -8,6 +8,7 @@
     <ProjectReference Include="..\Services\Payments\Payments.Api\Payments.Api.csproj" />
     <ProjectReference Include="..\Platform.ApiGateway\Platform.ApiGateway.csproj" />
     <ProjectReference Include="..\Platform.Aggregator\Platform.Aggregator.csproj" />
+    <ProjectReference Include="..\Platform.IdentityServer\Platform.IdentityServer.csproj" />
   </ItemGroup>
 
   <ItemGroup>
