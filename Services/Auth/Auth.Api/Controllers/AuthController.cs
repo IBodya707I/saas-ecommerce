@@ -20,6 +20,8 @@ public sealed class AuthController : ControllerBase
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly ApplicationDbContext _db;
     private readonly IJwtTokenService _jwtTokenService;
+    private readonly IEmailService _emailService;
+    private readonly IHostEnvironment _env;
     private readonly ILogger<AuthController> _logger;
 
     public AuthController(
@@ -27,25 +29,29 @@ public sealed class AuthController : ControllerBase
         SignInManager<ApplicationUser> signInManager,
         ApplicationDbContext db,
         IJwtTokenService jwtTokenService,
+        IEmailService emailService,
+        IHostEnvironment env,
         ILogger<AuthController> logger)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _db = db;
         _jwtTokenService = jwtTokenService;
+        _emailService = emailService;
+        _env = env;
         _logger = logger;
     }
 
     [HttpPost("register")]
     [AllowAnonymous]
-    public async Task<ActionResult<AuthResponse>> Register([FromBody] RegisterRequest request, CancellationToken ct)
+    public async Task<ActionResult<RegisterResponse>> Register([FromBody] RegisterRequest request, CancellationToken ct)
     {
         var user = new ApplicationUser
         {
             UserName = request.UserName,
             Email = request.Email,
             FullName = request.FullName,
-            EmailConfirmed = true
+            EmailConfirmed = false
         };
 
         var result = await _userManager.CreateAsync(user, request.Password);
@@ -60,9 +66,21 @@ public sealed class AuthController : ControllerBase
         }
 
         await _userManager.AddToRoleAsync(user, "User");
-        _logger.LogInformation("Registered new user {UserId} ({Email})", user.Id, user.Email);
 
-        return await IssueTokensAsync(user, ct);
+        var token = await _userManager.GenerateEmailConfirmationTokenAsync(user);
+        await _emailService.SendEmailAsync(
+            user.Email!,
+            "Verify your email",
+            $"Email verification token for {user.Id}: {token}",
+            ct);
+
+        _logger.LogInformation("Registered new user {UserId} ({Email}); confirmation required", user.Id, user.Email);
+
+        return StatusCode(StatusCodes.Status201Created, new RegisterResponse(
+            user.Id,
+            user.Email!,
+            "Registration successful. Please verify your email before logging in.",
+            _env.IsDevelopment() ? token : null));
     }
 
     [HttpPost("login")]
@@ -82,7 +100,27 @@ public sealed class AuthController : ControllerBase
             });
         }
 
+        if (!user.EmailConfirmed)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ProblemDetails
+            {
+                Status = StatusCodes.Status403Forbidden,
+                Title = "Email not confirmed",
+                Detail = "Please verify your email address before signing in."
+            });
+        }
+
         var signInResult = await _signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
+        if (signInResult.IsNotAllowed)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ProblemDetails
+            {
+                Status = StatusCodes.Status403Forbidden,
+                Title = "Email not confirmed",
+                Detail = "Please verify your email address before signing in."
+            });
+        }
+
         if (signInResult.IsLockedOut)
         {
             _logger.LogWarning("Locked out login attempt for user {UserId}", user.Id);
@@ -105,6 +143,158 @@ public sealed class AuthController : ControllerBase
         }
 
         return await IssueTokensAsync(user, ct);
+    }
+
+    [HttpPost("verify-email")]
+    [AllowAnonymous]
+    public async Task<IActionResult> VerifyEmail([FromBody] VerifyEmailRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.UserId) && string.IsNullOrWhiteSpace(request.Email))
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Invalid verification request",
+                Detail = "Either UserId or Email must be provided."
+            });
+        }
+
+        ApplicationUser? user = !string.IsNullOrWhiteSpace(request.UserId)
+            ? await _userManager.FindByIdAsync(request.UserId)
+            : await _userManager.FindByEmailAsync(request.Email!);
+
+        if (user is null)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "User not found",
+                Detail = "User could not be found."
+            });
+        }
+
+        var result = await _userManager.ConfirmEmailAsync(user, request.Token);
+        if (!result.Succeeded)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Email verification failed",
+                Detail = string.Join("; ", result.Errors.Select(e => e.Description))
+            });
+        }
+
+        return Ok(new { message = "Email verified successfully." });
+    }
+
+    [HttpPost("resend-verification")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ResendVerification([FromBody] ResendVerificationRequest request, CancellationToken ct)
+    {
+        var user = await _userManager.FindByEmailAsync(request.Email);
+        string? token = null;
+
+        if (user is not null && !user.EmailConfirmed)
+        {
+            token = await _userManager.GenerateEmailConfirmationTokenAsync(user);
+            await _emailService.SendEmailAsync(
+                user.Email!,
+                "Verify your email",
+                $"Email verification token for {user.Id}: {token}",
+                ct);
+        }
+
+        return Ok(new
+        {
+            message = "If the email exists and is unconfirmed, a verification email has been sent.",
+            verificationToken = (_env.IsDevelopment() && token is not null) ? token : null
+        });
+    }
+
+    [HttpPost("forgot-password")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request, CancellationToken ct)
+    {
+        var user = await _userManager.FindByEmailAsync(request.Email);
+        string? token = null;
+
+        if (user is not null)
+        {
+            token = await _userManager.GeneratePasswordResetTokenAsync(user);
+            await _emailService.SendEmailAsync(
+                user.Email!,
+                "Reset your password",
+                $"Password reset token for {user.Email}: {token}",
+                ct);
+        }
+
+        return Ok(new
+        {
+            message = "If the account exists, a password reset email has been sent.",
+            resetToken = (_env.IsDevelopment() && token is not null) ? token : null
+        });
+    }
+
+    [HttpPost("reset-password")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request, CancellationToken ct)
+    {
+        var user = await _userManager.FindByEmailAsync(request.Email);
+        if (user is null)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Password reset failed",
+                Detail = "Invalid reset request."
+            });
+        }
+
+        var result = await _userManager.ResetPasswordAsync(user, request.Token, request.NewPassword);
+        if (!result.Succeeded)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Password reset failed",
+                Detail = string.Join("; ", result.Errors.Select(e => e.Description))
+            });
+        }
+
+        await RevokeAllUserTokensAsync(user.Id, ct);
+        _logger.LogInformation("Password reset completed for user {UserId}; all refresh tokens revoked", user.Id);
+
+        return Ok(new { message = "Password has been reset successfully." });
+    }
+
+    [HttpPost("change-password")]
+    [Authorize]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return Unauthorized();
+        }
+
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user is null)
+        {
+            return NotFound();
+        }
+
+        var result = await _userManager.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
+        if (!result.Succeeded)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Password change failed",
+                Detail = string.Join("; ", result.Errors.Select(e => e.Description))
+            });
+        }
+
+        return Ok(new { message = "Password changed successfully." });
     }
 
     [HttpPost("refresh-token")]
