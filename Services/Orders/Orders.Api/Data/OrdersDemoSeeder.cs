@@ -37,18 +37,18 @@ public static class OrdersDemoSeeder
             await using var tx = await conn.BeginTransactionAsync(ct);
 
             const string ensureBaseSql = @"
-                INSERT INTO customers (id, store_id, phone, email, full_name, is_registered, version, created_by)
+                INSERT INTO customers (id, store_id, phone, email, full_name, password_hash, is_registered, version, created_by)
                 VALUES
-                    (@Customer1Id, @StoreId, '+380501112233', 'olena.koval@example.com', 'Олена Коваль', true, 1, 'seed'),
-                    (@Customer2Id, @StoreId, '+380671112233', 'ivan.shevchenko@example.com', 'Іван Шевченко', false, 1, 'seed')
-                ON CONFLICT (id) DO NOTHING;
+                    (@Customer1Id, @StoreId, '+380501112233', 'olena.koval@example.com', 'Олена Коваль', '$2a$11$e8.Z/yY5tW9uGqL1vH5jEOzR9q4bVxY4oJ7d8v7f7x9m9q9w9e9r9', true, 1, 'seed'),
+                    (@Customer2Id, @StoreId, '+380671112233', 'ivan.shevchenko@example.com', 'Іван Шевченко', NULL, false, 1, 'seed')
+                ON CONFLICT DO NOTHING;
 
                 INSERT INTO products_local (id, store_id, name, price, stock, is_active, source_updated_at, created_by)
                 VALUES
                     (@Product1Id, @StoreId, 'Maison Francis Kurkdjian Baccarat Rouge 540 70ml', 8500.00, 15, true, CURRENT_TIMESTAMP, 'seed'),
                     (@Product2Id, @StoreId, 'Dior Sauvage Eau de Parfum 100ml', 4200.00, 25, true, CURRENT_TIMESTAMP, 'seed'),
                     (@Product3Id, @StoreId, 'Tom Ford Tobacco Vanille 50ml', 7300.00, 8, true, CURRENT_TIMESTAMP, 'seed')
-                ON CONFLICT (id) DO NOTHING;";
+                ON CONFLICT DO NOTHING;";
 
             await conn.ExecuteAsync(new CommandDefinition(
                 ensureBaseSql,
