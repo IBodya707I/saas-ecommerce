@@ -10,6 +10,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using Platform.ServiceDefaults.Authorization;
 using ValidationException = Catalog.Domain.Exceptions.ValidationException;
 
 namespace Catalog.Api.Controllers;
@@ -40,7 +41,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpGet]
-    [AllowAnonymous]
+    [RequirePermission("products:read")]
     public async Task<ActionResult<PagedResult<ProductDto>>> GetPaged([FromQuery] ProductQuery query, CancellationToken ct)
     {
         if (query.StoreId == Guid.Empty &&
@@ -60,7 +61,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
-    [AllowAnonymous]
+    [RequirePermission("products:read")]
     public async Task<ActionResult<ProductDto>> GetById(Guid id, CancellationToken ct)
     {
         var product = await _productService.GetByIdAsync(id, ct);
@@ -68,7 +69,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Policy = "products.write")]
+    [RequirePermission("products:create")]
     public async Task<ActionResult<ProductDto>> Create([FromBody] CreateProductDto dto, CancellationToken ct)
     {
         var validation = await _createValidator.ValidateAsync(dto, ct);
@@ -106,7 +107,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
-    [Authorize(Policy = "products.write")]
+    [RequirePermission("products:update")]
     public async Task<ActionResult<ProductDto>> Update(Guid id, [FromBody] UpdateProductDto dto, CancellationToken ct)
     {
         var validation = await _updateValidator.ValidateAsync(dto, ct);
@@ -143,7 +144,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPatch("{id:guid}/price")]
-    [Authorize(Policy = "products.write")]
+    [RequirePermission("products:update")]
     public async Task<ActionResult<ProductDto>> UpdatePrice(Guid id, [FromBody] UpdateProductPriceDto dto, CancellationToken ct)
     {
         using var activity = ActivitySource.StartActivity("UpdateProductPrice");
@@ -157,7 +158,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPatch("{id:guid}/stock")]
-    [Authorize(Policy = "products.write")]
+    [RequirePermission("products:update")]
     public async Task<ActionResult<ProductDto>> AdjustStock(Guid id, [FromBody] AdjustStockDto dto, CancellationToken ct)
     {
         using var activity = ActivitySource.StartActivity("AdjustProductStock");
@@ -170,8 +171,17 @@ public class ProductsController : ControllerBase
         return Ok(updated);
     }
 
+    [HttpPost("{id:guid}/publish")]
+    [RequirePermission("products:publish")]
+    public async Task<IActionResult> Publish(Guid id, CancellationToken ct)
+    {
+        var actor = User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+        var product = await _productService.GetByIdAsync(id, ct);
+        return Ok(new { productId = product.Id, status = "Published", publishedBy = actor, publishedAtUtc = DateTime.UtcNow });
+    }
+
     [HttpDelete("{id:guid}")]
-    [Authorize(Roles = "Admin")]
+    [RequirePermission("products:delete")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
         await _productService.DeleteAsync(id, ct);

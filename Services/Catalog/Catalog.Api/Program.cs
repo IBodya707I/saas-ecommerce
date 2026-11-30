@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Platform.EventBus.Extensions;
+using Platform.ServiceDefaults.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -137,7 +138,7 @@ builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("products.write", policy =>
     {
-        policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme, "IdentityServer");
+        policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme, "IdentityServer", "Keycloak");
         policy.RequireAuthenticatedUser();
         policy.RequireAssertion(ctx =>
             HasScope(ctx, "products_api") ||
@@ -145,6 +146,7 @@ builder.Services.AddAuthorization(options =>
             ctx.User.IsInRole("Manager"));
     });
 });
+builder.Services.AddPermissionAuthorization();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 

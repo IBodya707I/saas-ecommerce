@@ -1,15 +1,15 @@
 using System.Security.Claims;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Platform.ServiceDefaults.Authorization;
 
 namespace Payments.Api.Controllers;
 
 [ApiController]
 [Route("payments")]
-[Authorize(Policy = "payments.access")]
 public sealed class PaymentsController : ControllerBase
 {
     [HttpGet]
+    [RequirePermission("payments:read")]
     public IActionResult GetPayments()
     {
         var actor = User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -37,6 +37,7 @@ public sealed class PaymentsController : ControllerBase
     }
 
     [HttpPost("process")]
+    [RequirePermission("payments:process")]
     public IActionResult ProcessPayment([FromBody] ProcessPaymentRequest request)
     {
         var actor = User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -53,6 +54,7 @@ public sealed class PaymentsController : ControllerBase
     }
 
     [HttpPost("refund")]
+    [RequirePermission("payments:refund")]
     public IActionResult RefundPayment([FromBody] RefundPaymentRequest request)
     {
         var actor = User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue(ClaimTypes.NameIdentifier);

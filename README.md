@@ -535,3 +535,30 @@ curl -X POST "http://localhost:5095/auth/login" \
     "password": "Admin123!"
   }'
 ```
+
+### 10.3. Duende IdentityServer (OAuth 2.0 / OIDC)
+
+`Platform.IdentityServer` (`https://localhost:5005`) забезпечує централізовану видачу токенів і міжсервісну авторизацію:
+- **Клієнти:** `postman` (Auth Code), `swagger` (Public PKCE), `aggregator_service` (Client Credentials для `orders_api`, `products_api`, `payments_api`).
+- **Користувачі / ролі:** `admin` (`Admin`), `manager` (`Manager`), `alice` (`User`), `guest` (`Guest`).
+
+### 10.4. Keycloak, Pulumi IaC та матриця прав
+
+Keycloak піднімається через Aspire (`http://localhost:8080`, realm `DevRealmDrivers`), а конфігурація керується через Pulumi (`infra/keycloak/`):
+
+```bash
+cd infra/keycloak
+pulumi preview
+pulumi up
+```
+
+Мікросервіси перевіряють дозволи через `[RequirePermission("...")]` (`PermissionAuthorizationHandler`):
+
+| Дозвіл | Ролі |
+| :--- | :--- |
+| `orders:read` / `orders:create` | `admin`, `manager`, `user` / `admin`, `user` |
+| `orders:update`, `orders:approve` / `orders:delete` | `admin`, `manager` / `admin` |
+| `products:read` / `products:create`, `products:delete` | усі 4 ролі / `admin` |
+| `products:update`, `products:publish` | `admin`, `manager` |
+| `payments:read`, `payments:process`, `payments:refund` | лише `admin` |
+

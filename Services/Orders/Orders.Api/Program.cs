@@ -14,6 +14,7 @@ using Orders.Bll.Mapping;
 using Orders.Bll.Services;
 using Orders.Dal.Interfaces;
 using Orders.Dal.Repositories;
+using Platform.ServiceDefaults.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -138,7 +139,7 @@ builder.Services.AddAuthorization(options =>
 
     options.AddPolicy("orders.write", policy =>
     {
-        policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme, "IdentityServer");
+        policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme, "IdentityServer", "Keycloak");
         policy.RequireAuthenticatedUser();
         policy.RequireAssertion(ctx =>
             HasScope(ctx, "orders.write") ||
@@ -147,6 +148,7 @@ builder.Services.AddAuthorization(options =>
             ctx.User.IsInRole("Manager"));
     });
 });
+builder.Services.AddPermissionAuthorization();
 
 // 7. Centralized ProblemDetails & Domain Exception Handler
 builder.Services.AddProblemDetails(options =>

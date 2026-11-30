@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using Platform.ServiceDefaults.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -52,13 +53,14 @@ builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("payments.access", policy =>
     {
-        policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme, "IdentityServer");
+        policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme, "IdentityServer", "Keycloak");
         policy.RequireAuthenticatedUser();
         policy.RequireAssertion(ctx =>
             HasScope(ctx, "payments_api") ||
             ctx.User.IsInRole("Admin"));
     });
 });
+builder.Services.AddPermissionAuthorization();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
