@@ -77,6 +77,41 @@ public class OrdersController : ControllerBase
     }
 
     /// <summary>
+    /// Retrieves paginated orders for a store with optional search and status filters.
+    /// </summary>
+    [HttpGet("paged")]
+    [ProducesResponseType(typeof(PagedOrdersResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<PagedOrdersResult>> GetPaged(
+        [FromQuery] Guid storeId,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10,
+        [FromQuery] string? search = null,
+        [FromQuery] string? status = null,
+        CancellationToken ct = default)
+    {
+        if (storeId == Guid.Empty &&
+            Request.Headers.TryGetValue("X-Store-Id", out var headerVal) &&
+            Guid.TryParse(headerVal, out var headerStoreId))
+        {
+            storeId = headerStoreId;
+        }
+
+        if (storeId == Guid.Empty)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Validation Error",
+                Detail = "storeId is required either as a query parameter or 'X-Store-Id' header"
+            });
+        }
+
+        var result = await _orderService.GetPagedAsync(storeId, page, pageSize, search, status, ct);
+        return Ok(result);
+    }
+
+    /// <summary>
     /// Retrieves orders filtered by store and status for merchant dashboard.
     /// </summary>
     [HttpGet]
