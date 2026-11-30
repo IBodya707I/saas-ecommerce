@@ -102,7 +102,10 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-await Orders.Api.Data.OrdersDemoSeeder.SeedAsync(connectionString, app.Logger);
+if (app.Environment.IsDevelopment())
+{
+    await Orders.Api.Data.OrdersDemoSeeder.SeedAsync(connectionString, app.Logger);
+}
 
 // ServiceDefaults Endpoints: HealthChecks (/health, /alive) та CorrelationId Middleware
 app.MapDefaultEndpoints();

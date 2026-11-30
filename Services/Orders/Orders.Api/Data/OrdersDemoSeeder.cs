@@ -34,6 +34,8 @@ public static class OrdersDemoSeeder
                 return;
             }
 
+            await using var tx = await conn.BeginTransactionAsync(ct);
+
             const string ensureBaseSql = @"
                 INSERT INTO customers (id, store_id, phone, email, full_name, is_registered, version, created_by)
                 VALUES
@@ -51,6 +53,7 @@ public static class OrdersDemoSeeder
             await conn.ExecuteAsync(new CommandDefinition(
                 ensureBaseSql,
                 new { StoreId, Customer1Id, Customer2Id, Product1Id, Product2Id, Product3Id },
+                tx,
                 cancellationToken: ct));
 
             var products = new[]
@@ -106,8 +109,11 @@ public static class OrdersDemoSeeder
                         UnitPrice = product.Price,
                         Quantity = quantity
                     },
+                    tx,
                     cancellationToken: ct));
             }
+
+            await tx.CommitAsync(ct);
 
             logger.LogInformation("Demo orders seed check completed for store {StoreId}", StoreId);
         }
