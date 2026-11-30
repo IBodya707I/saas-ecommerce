@@ -128,6 +128,75 @@ public sealed class OrderRepository : BaseDapperRepository<Order>, IOrderReposit
         });
     }
 
+    public async Task<(IReadOnlyList<Order> Items, int TotalCount)> GetPagedAsync(
+        Guid storeId,
+        int page,
+        int pageSize,
+        string? search = null,
+        string? status = null,
+        CancellationToken ct = default)
+    {
+        return await PostgresExceptionMapper.ExecuteWithMappingAsync(async () =>
+        {
+            await EnsureOpenAsync(ct);
+
+            var normalizedPage = page < 1 ? 1 : page;
+            var normalizedPageSize = pageSize is < 1 or > 100 ? 10 : pageSize;
+            var offset = (normalizedPage - 1) * normalizedPageSize;
+            var searchPattern = string.IsNullOrWhiteSpace(search) ? null : $"%{search.Trim()}%";
+            var statusFilter = string.IsNullOrWhiteSpace(status) ? null : status.Trim();
+
+            const string sql = @"
+                SELECT COUNT(*)
+                FROM orders o
+                LEFT JOIN customers c ON c.id = o.customer_id
+                WHERE o.store_id = @StoreId
+                  AND o.is_deleted = false
+                  AND (@Status IS NULL OR o.status = @Status)
+                  AND (@Search IS NULL
+                       OR CAST(o.id AS TEXT) ILIKE @Search
+                       OR o.status ILIKE @Search
+                       OR o.payment_method ILIKE @Search
+                       OR COALESCE(c.full_name, '') ILIKE @Search
+                       OR COALESCE(c.phone, '') ILIKE @Search);
+
+                SELECT o.id, o.customer_id, o.store_id, o.status, o.payment_method, o.total_amount,
+                       o.version, o.created_at, o.created_by, o.updated_at, o.updated_by, o.is_deleted
+                FROM orders o
+                LEFT JOIN customers c ON c.id = o.customer_id
+                WHERE o.store_id = @StoreId
+                  AND o.is_deleted = false
+                  AND (@Status IS NULL OR o.status = @Status)
+                  AND (@Search IS NULL
+                       OR CAST(o.id AS TEXT) ILIKE @Search
+                       OR o.status ILIKE @Search
+                       OR o.payment_method ILIKE @Search
+                       OR COALESCE(c.full_name, '') ILIKE @Search
+                       OR COALESCE(c.phone, '') ILIKE @Search)
+                ORDER BY o.created_at DESC
+                LIMIT @Limit OFFSET @Offset;";
+
+            var cmd = new CommandDefinition(
+                sql,
+                new
+                {
+                    StoreId = storeId,
+                    Status = statusFilter,
+                    Search = searchPattern,
+                    Limit = normalizedPageSize,
+                    Offset = offset
+                },
+                Transaction,
+                cancellationToken: ct);
+
+            using var multi = await Connection.QueryMultipleAsync(cmd);
+            var totalCount = await multi.ReadSingleAsync<int>();
+            var items = (await multi.ReadAsync<Order>()).AsList();
+
+            return ((IReadOnlyList<Order>)items, totalCount);
+        });
+    }
+
     public async Task ChangeStatusAsync(
         Guid orderId,
         Guid storeId,
