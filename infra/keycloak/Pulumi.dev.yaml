@@ -1,0 +1,5 @@
+config:
+  keycloak:clientId: admin-cli
+  keycloak:url: http://localhost:8080
+  keycloak:username: admin
+  keycloak:password: admin

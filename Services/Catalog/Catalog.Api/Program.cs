@@ -117,7 +117,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         options.Authority = builder.Configuration["IdentityServer:Authority"] ?? "https://localhost:5005";
         options.Audience = "products_api";
         options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
-    });
+    })
+    .AddKeycloakJwtBearer(
+        serviceName: "keycloak",
+        realm: "DevRealmDrivers",
+        authenticationScheme: "Keycloak",
+        configureOptions: options =>
+        {
+            options.Audience = "products-api";
+            options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+        });
 
 static bool HasScope(Microsoft.AspNetCore.Authorization.AuthorizationHandlerContext ctx, string scope) =>
     ctx.User.FindAll("scope")

@@ -21,6 +21,9 @@ var rabbit = builder.AddRabbitMQ("messaging")
     .WithDataVolume()
     .WithManagementPlugin();
 
+var keycloak = builder.AddKeycloak("keycloak", 8080)
+    .WithDataVolume();
+
 var auth = builder.AddProject<Projects.Auth_Api>("auth-api")
     .WithReference(identityDb)
     .WaitFor(identityDb)
@@ -39,6 +42,7 @@ var orders = builder.AddProject<Projects.Orders_Api>("orders-api")
     .WithReference(rabbit)
     .WaitFor(rabbit)
     .WithReference(identityServer)
+    .WithReference(keycloak)
     .WithHttpHealthCheck("/health");
 
 var catalog = builder.AddProject<Projects.Catalog_Api>("catalog-api")
@@ -49,6 +53,7 @@ var catalog = builder.AddProject<Projects.Catalog_Api>("catalog-api")
     .WithReference(rabbit)
     .WaitFor(rabbit)
     .WithReference(identityServer)
+    .WithReference(keycloak)
     .WithHttpHealthCheck("/health");
 
 var reviews = builder.AddProject<Projects.Reviews_WebApi>("reviews-api")
@@ -62,6 +67,7 @@ var reviews = builder.AddProject<Projects.Reviews_WebApi>("reviews-api")
 
 var payments = builder.AddProject<Projects.Payments_Api>("payments-api")
     .WithReference(identityServer)
+    .WithReference(keycloak)
     .WithHttpHealthCheck("/health");
 
 var aggregator = builder.AddProject<Projects.Platform_Aggregator>("aggregator")
@@ -84,6 +90,7 @@ var gateway = builder.AddProject<Projects.Platform_ApiGateway>("gateway")
     .WithReference(reviews)
     .WithReference(payments)
     .WithReference(aggregator)
+    .WithReference(keycloak)
     .WaitFor(aggregator)
     .WithHttpHealthCheck("/health");
 
