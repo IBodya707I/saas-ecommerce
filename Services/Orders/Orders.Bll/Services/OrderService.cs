@@ -48,6 +48,29 @@ public sealed class OrderService : IOrderService
         return _mapper.Map<IReadOnlyList<OrderDto>>(orders);
     }
 
+    public async Task<PagedOrdersResult> GetPagedAsync(
+        Guid storeId,
+        int page = 1,
+        int pageSize = 10,
+        string? search = null,
+        string? status = null,
+        CancellationToken ct = default)
+    {
+        var normalizedPage = page < 1 ? 1 : page;
+        var normalizedPageSize = pageSize is < 1 or > 100 ? 10 : pageSize;
+
+        var (items, totalCount) = await _uow.Orders.GetPagedAsync(
+            storeId,
+            normalizedPage,
+            normalizedPageSize,
+            search,
+            status,
+            ct);
+
+        var mapped = _mapper.Map<IReadOnlyList<OrderDto>>(items);
+        return new PagedOrdersResult(mapped, totalCount, normalizedPage, normalizedPageSize);
+    }
+
     public async Task<OrderDto> CreateAsync(CreateOrderDto dto, CancellationToken ct = default)
     {
         if (dto.Items.Count == 0)
