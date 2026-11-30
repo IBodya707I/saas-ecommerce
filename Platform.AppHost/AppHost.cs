@@ -6,6 +6,7 @@ var postgres = builder.AddPostgres("postgres", password:pgPassword)
 
 var ordersDb = postgres.AddDatabase("OrdersDb");
 var catalogDb = postgres.AddDatabase("CatalogDb");
+var identityDb = postgres.AddDatabase("IdentityDb");
 
 var mongo = builder.AddMongoDB("mongo")
     .WithDataVolume();
@@ -18,6 +19,11 @@ var redis = builder.AddRedis("redis")
 var rabbit = builder.AddRabbitMQ("messaging")
     .WithDataVolume()
     .WithManagementPlugin();
+
+var auth = builder.AddProject<Projects.Auth_Api>("auth-api")
+    .WithReference(identityDb)
+    .WaitFor(identityDb)
+    .WithHttpHealthCheck("/health");
 
 var orders = builder.AddProject<Projects.Orders_Api>("orders-api")
     .WithReference(ordersDb)
@@ -59,6 +65,7 @@ var aggregator = builder.AddProject<Projects.Platform_Aggregator>("aggregator")
 
 var gateway = builder.AddProject<Projects.Platform_ApiGateway>("gateway")
     .WithHttpEndpoint(port: 5000, name: "public")
+    .WithReference(auth)
     .WithReference(orders)
     .WithReference(catalog)
     .WithReference(reviews)
