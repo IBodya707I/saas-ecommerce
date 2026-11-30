@@ -501,3 +501,37 @@ flowchart LR
    - Бібліотека `TracePropagation` впроваджує W3C заголовок `traceparent` під час публікації.
    - Споживачі створюють дочірню активність `Consumer` через `TracePropagation.StartConsumerActivity` з тегами `messaging.system = rabbitmq`, `messaging.destination.name` та `messaging.message.id`.
    - Джерело активності `Platform.Messaging` зареєстровано в `Platform.ServiceDefaults`, завдяки чому в .NET Aspire Dashboard видно безперервний ланцюг: **HTTP-запит → публікація в RabbitMQ → споживання воркером → запити до БД**.
+
+---
+
+## 10. Сервіс автентифікації (`Auth.Api`)
+
+Сервіс `Services/Auth/Auth.Api` реалізує реєстрацію, вхід, видачу короткоживучих **JWT Access Token** та **Refresh Token** у `HttpOnly`-cookie (з ротацією токенів та виявленням повторного використання відкликаного токена).
+
+### 10.1. Тестові облікові записи (Seed-дані)
+
+Під час першого запуску `AuthDataSeeder` автоматично застосовує міграції `IdentityDb` та створює ролі `Admin` і `User` разом із двома тестовими користувачами:
+
+| Роль | Username | Email | Пароль |
+| :--- | :--- | :--- | :--- |
+| **Admin** | `admin` | `admin@shop.local` | `Admin123!` |
+| **User** | `demo_user` | `user@shop.local` | `User1234!` |
+
+### 10.2. Основні ендпоінти `Auth.Api`
+
+- `POST /auth/register` — реєстрація нового користувача (роль `User`) та видача токенів;
+- `POST /auth/login` — вхід за `email` або `username` (`emailOrUserName`, `password`);
+- `POST /auth/refresh-token` — оновлення Access/Refresh токенів (з cookie `refreshToken` або тіла запиту);
+- `POST /auth/revoke-token` — відкликання активного Refresh Token (`[Authorize]`);
+- `POST /auth/logout` — вихід і очищення `refreshToken` cookie (`[Authorize]`);
+- `GET /auth/me` — профіль поточного авторизованого користувача (`[Authorize]`).
+
+#### Приклад входу (curl)
+```bash
+curl -X POST "http://localhost:5095/auth/login" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "emailOrUserName": "admin@shop.local",
+    "password": "Admin123!"
+  }'
+```
