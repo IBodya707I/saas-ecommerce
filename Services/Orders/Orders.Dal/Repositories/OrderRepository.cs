@@ -193,6 +193,50 @@ public sealed class OrderRepository : BaseDapperRepository<Order>, IOrderReposit
             var totalCount = await multi.ReadSingleAsync<int>();
             var items = (await multi.ReadAsync<Order>()).AsList();
 
+            if (items.Count > 0)
+            {
+                var orderIds = items.Select(o => o.Id).ToArray();
+                const string detailsAndItemsSql = @"
+                    SELECT order_id, delivery_provider, city, warehouse_address, recipient_phone,
+                           notes, created_at, created_by, updated_at, updated_by, is_deleted
+                    FROM order_details
+                    WHERE order_id = ANY(@Ids) AND is_deleted = false;
+
+                    SELECT order_id, store_id, product_id, product_name, unit_price,
+                           quantity, created_at, created_by, updated_at, updated_by, is_deleted
+                    FROM order_items
+                    WHERE order_id = ANY(@Ids) AND is_deleted = false;";
+
+                var batchCmd = new CommandDefinition(
+                    detailsAndItemsSql,
+                    new { Ids = orderIds },
+                    Transaction,
+                    cancellationToken: ct);
+
+                using var batchMulti = await Connection.QueryMultipleAsync(batchCmd);
+                var detailsByOrderId = (await batchMulti.ReadAsync<OrderDetails>())
+                    .ToDictionary(d => d.OrderId);
+                var itemsByOrderId = (await batchMulti.ReadAsync<OrderItem>())
+                    .GroupBy(i => i.OrderId)
+                    .ToDictionary(g => g.Key, g => g.ToList());
+
+                foreach (var order in items)
+                {
+                    if (detailsByOrderId.TryGetValue(order.Id, out var details))
+                    {
+                        order.Details = details;
+                    }
+
+                    if (itemsByOrderId.TryGetValue(order.Id, out var orderItems))
+                    {
+                        foreach (var oi in orderItems)
+                        {
+                            order.Items.Add(oi);
+                        }
+                    }
+                }
+            }
+
             return ((IReadOnlyList<Order>)items, totalCount);
         });
     }
