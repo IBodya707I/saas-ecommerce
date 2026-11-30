@@ -1,7 +1,9 @@
 namespace Reviews.WebApi.Controllers;
 
 using System.Diagnostics;
+using System.Security.Claims;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Reviews.Application.Commands.CreateReview;
@@ -26,6 +28,7 @@ public class ReviewsController : ControllerBase
     }
 
     [HttpGet]
+    [AllowAnonymous]
     [ProducesResponseType(typeof(PagedResult<ReviewDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedResult<ReviewDto>>> GetList(
         [FromQuery] long? productId,
@@ -38,6 +41,7 @@ public class ReviewsController : ControllerBase
     }
 
     [HttpGet("{id}")]
+    [AllowAnonymous]
     [ProducesResponseType(typeof(ReviewDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReviewDto>> GetById(string id, CancellationToken ct = default)
@@ -48,6 +52,7 @@ public class ReviewsController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize]
     [ProducesResponseType(typeof(string), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -59,6 +64,7 @@ public class ReviewsController : ControllerBase
         var id = await _sender.Send(command, ct);
         activity?.SetTag("review.id", id);
         activity?.SetTag("review.productId", command.ProductId);
+        activity?.SetTag("review.actor", User.FindFirstValue(ClaimTypes.NameIdentifier));
 
         _logger.LogInformation("Review {ReviewId} created for product {ProductId} by user {UserId} with rating {Rating}",
             id, command.ProductId, command.AuthorId, command.Rating);
@@ -67,6 +73,7 @@ public class ReviewsController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -78,6 +85,7 @@ public class ReviewsController : ControllerBase
     {
         using var activity = ActivitySource.StartActivity("UpdateReview");
         activity?.SetTag("review.id", id);
+        activity?.SetTag("review.actor", User.FindFirstValue(ClaimTypes.NameIdentifier));
 
         await _sender.Send(new UpdateReviewCommand(id, request.Rating, request.Text), ct);
 
@@ -87,12 +95,14 @@ public class ReviewsController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(string id, CancellationToken ct = default)
     {
         using var activity = ActivitySource.StartActivity("DeleteReview");
         activity?.SetTag("review.id", id);
+        activity?.SetTag("review.actor", User.FindFirstValue(ClaimTypes.NameIdentifier));
 
         await _sender.Send(new DeleteReviewCommand(id), ct);
 

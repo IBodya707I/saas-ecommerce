@@ -52,6 +52,9 @@ var reviews = builder.AddProject<Projects.Reviews_WebApi>("reviews-api")
     .WaitFor(rabbit)
     .WithHttpHealthCheck("/health");
 
+var payments = builder.AddProject<Projects.Payments_Api>("payments-api")
+    .WithHttpHealthCheck("/health");
+
 var aggregator = builder.AddProject<Projects.Platform_Aggregator>("aggregator")
     .WithReference(redis)
     .WaitFor(redis)
@@ -69,6 +72,7 @@ var gateway = builder.AddProject<Projects.Platform_ApiGateway>("gateway")
     .WithReference(orders)
     .WithReference(catalog)
     .WithReference(reviews)
+    .WithReference(payments)
     .WithReference(aggregator)
     .WaitFor(aggregator)
     .WithHttpHealthCheck("/health");

@@ -1,3 +1,4 @@
+using System.Text;
 using Catalog.Api.HealthChecks;
 using Catalog.Api.Middlewares;
 using Catalog.Bll.Interfaces;
@@ -8,7 +9,9 @@ using Catalog.Dal;
 using Catalog.Dal.Repositories;
 using Catalog.Dal.Seeding;
 using FluentValidation;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using Platform.EventBus.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -88,6 +91,28 @@ builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 
 builder.Services.AddControllers();
+
+var jwtSection = builder.Configuration.GetSection("JwtSettings");
+var jwtIssuer = jwtSection["Issuer"] ?? "saas-ecommerce-auth";
+var jwtAudience = jwtSection["Audience"] ?? "saas-ecommerce-clients";
+var jwtSecretKey = jwtSection["SecretKey"] ?? "dev-super-secret-jwt-signing-key-change-in-production-min-32-chars!";
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtIssuer,
+            ValidateAudience = true,
+            ValidAudience = jwtAudience,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecretKey)),
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(30)
+        };
+    });
+builder.Services.AddAuthorization();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -122,6 +147,7 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 app.MapGrpcService<Catalog.Api.Grpc.CatalogGrpcService>();
