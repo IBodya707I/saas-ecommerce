@@ -1,0 +1,20 @@
+@page
+@model Platform.IdentityServer.Pages.IndexModel
+@{
+    ViewData["Title"] = "Home";
+}
+
+<h1>SaaS E-Commerce IdentityServer</h1>
+<p>Enterprise OAuth 2.0 &amp; OpenID Connect Authority powered by Duende IdentityServer.</p>
+
+<ul>
+    <li><a href="/.well-known/openid-configuration">OpenID Connect Discovery Document</a></li>
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <li>Signed in as <strong>@User.Identity.Name</strong> (<a asp-page="/Account/Logout/Index">Logout</a>)</li>
+    }
+    else
+    {
+        <li><a asp-page="/Account/Login/Index">Sign In</a></li>
+    }
+</ul>
