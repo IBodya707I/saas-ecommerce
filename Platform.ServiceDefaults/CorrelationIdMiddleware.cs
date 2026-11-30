@@ -33,7 +33,7 @@ public class CorrelationIdMiddleware
         }
 
         context.Response.Headers[HeaderName] = value;
-
+         
         using (LogContext.PushProperty("CorrelationId", value.ToString()))
         {
             _logger.LogInformation("Request started {Method} {Path}", context.Request.Method, context.Request.Path);
