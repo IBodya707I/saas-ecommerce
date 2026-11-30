@@ -1,0 +1,30 @@
+@page
+@model Platform.IdentityServer.Pages.Consent.IndexModel
+@{
+    ViewData["Title"] = "Consent";
+}
+
+<h2>@Model.ClientName is requesting permission</h2>
+
+<form method="post">
+    <input type="hidden" asp-for="Input.ReturnUrl" />
+
+    <div class="form-group">
+        @foreach (var scope in Model.Scopes)
+        {
+            <label>
+                <input type="checkbox" name="Input.ScopesConsented" value="@scope" checked />
+                @scope
+            </label>
+        }
+    </div>
+
+    <div class="form-group">
+        <label>
+            <input asp-for="Input.RememberConsent" type="checkbox" /> Remember my decision
+        </label>
+    </div>
+
+    <button type="submit" name="button" value="yes">Allow</button>
+    <button type="submit" name="button" value="no" class="btn-secondary">Deny</button>
+</form>
