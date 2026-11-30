@@ -70,7 +70,7 @@ public class OrdersController : ControllerBase
     /// Retrieves order history for a customer.
     /// </summary>
     [HttpGet("customer/{customerId:guid}")]
-    [Authorize]
+    [Authorize(Policy = "orders.read")]
     [ProducesResponseType(typeof(IReadOnlyList<OrderDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<OrderDto>>> GetByCustomer(
         [FromRoute] Guid customerId,
@@ -191,7 +191,7 @@ public class OrdersController : ControllerBase
     /// Validates payment method transitions (Prepaid vs CashOnDelivery).
     /// </summary>
     [HttpPost("{id:guid}/pay")]
-    [Authorize]
+    [Authorize(Policy = "orders.write")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -228,7 +228,7 @@ public class OrdersController : ControllerBase
     /// Updates the order status enforcing optimistic concurrency and State Machine transitions.
     /// </summary>
     [HttpPut("{id:guid}/status")]
-    [Authorize]
+    [Authorize(Policy = "orders.write")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]

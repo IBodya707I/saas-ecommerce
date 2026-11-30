@@ -38,6 +38,7 @@ var orders = builder.AddProject<Projects.Orders_Api>("orders-api")
     .WaitFor(redis)
     .WithReference(rabbit)
     .WaitFor(rabbit)
+    .WithReference(identityServer)
     .WithHttpHealthCheck("/health");
 
 var catalog = builder.AddProject<Projects.Catalog_Api>("catalog-api")
@@ -47,6 +48,7 @@ var catalog = builder.AddProject<Projects.Catalog_Api>("catalog-api")
     .WaitFor(redis)
     .WithReference(rabbit)
     .WaitFor(rabbit)
+    .WithReference(identityServer)
     .WithHttpHealthCheck("/health");
 
 var reviews = builder.AddProject<Projects.Reviews_WebApi>("reviews-api")
@@ -59,11 +61,13 @@ var reviews = builder.AddProject<Projects.Reviews_WebApi>("reviews-api")
     .WithHttpHealthCheck("/health");
 
 var payments = builder.AddProject<Projects.Payments_Api>("payments-api")
+    .WithReference(identityServer)
     .WithHttpHealthCheck("/health");
 
 var aggregator = builder.AddProject<Projects.Platform_Aggregator>("aggregator")
     .WithReference(redis)
     .WaitFor(redis)
+    .WithReference(identityServer)
     .WithReference(orders)
     .WaitFor(orders)
     .WithReference(catalog)

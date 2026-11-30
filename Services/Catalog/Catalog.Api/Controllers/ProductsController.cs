@@ -68,7 +68,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize]
+    [Authorize(Policy = "products.write")]
     public async Task<ActionResult<ProductDto>> Create([FromBody] CreateProductDto dto, CancellationToken ct)
     {
         var validation = await _createValidator.ValidateAsync(dto, ct);
@@ -106,7 +106,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
-    [Authorize]
+    [Authorize(Policy = "products.write")]
     public async Task<ActionResult<ProductDto>> Update(Guid id, [FromBody] UpdateProductDto dto, CancellationToken ct)
     {
         var validation = await _updateValidator.ValidateAsync(dto, ct);
@@ -143,7 +143,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPatch("{id:guid}/price")]
-    [Authorize]
+    [Authorize(Policy = "products.write")]
     public async Task<ActionResult<ProductDto>> UpdatePrice(Guid id, [FromBody] UpdateProductPriceDto dto, CancellationToken ct)
     {
         using var activity = ActivitySource.StartActivity("UpdateProductPrice");
@@ -157,7 +157,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPatch("{id:guid}/stock")]
-    [Authorize]
+    [Authorize(Policy = "products.write")]
     public async Task<ActionResult<ProductDto>> AdjustStock(Guid id, [FromBody] AdjustStockDto dto, CancellationToken ct)
     {
         using var activity = ActivitySource.StartActivity("AdjustProductStock");

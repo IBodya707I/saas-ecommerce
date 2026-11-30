@@ -100,8 +100,44 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateLifetime = true,
             ClockSkew = TimeSpan.FromSeconds(30)
         };
+    })
+    .AddJwtBearer("IdentityServer", options =>
+    {
+        options.Authority = builder.Configuration["IdentityServer:Authority"] ?? "https://localhost:5005";
+        options.Audience = "orders_api";
+        options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
     });
-builder.Services.AddAuthorization();
+
+static bool HasScope(Microsoft.AspNetCore.Authorization.AuthorizationHandlerContext ctx, string scope) =>
+    ctx.User.FindAll("scope")
+        .SelectMany(c => c.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        .Contains(scope, StringComparer.Ordinal);
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("orders.read", policy =>
+    {
+        policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme, "IdentityServer");
+        policy.RequireAuthenticatedUser();
+        policy.RequireAssertion(ctx =>
+            HasScope(ctx, "orders.read") ||
+            HasScope(ctx, "orders_api") ||
+            ctx.User.IsInRole("Admin") ||
+            ctx.User.IsInRole("Manager") ||
+            ctx.User.IsInRole("User"));
+    });
+
+    options.AddPolicy("orders.write", policy =>
+    {
+        policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme, "IdentityServer");
+        policy.RequireAuthenticatedUser();
+        policy.RequireAssertion(ctx =>
+            HasScope(ctx, "orders.write") ||
+            HasScope(ctx, "orders_api") ||
+            ctx.User.IsInRole("Admin") ||
+            ctx.User.IsInRole("Manager"));
+    });
+});
 
 // 7. Centralized ProblemDetails & Domain Exception Handler
 builder.Services.AddProblemDetails(options =>

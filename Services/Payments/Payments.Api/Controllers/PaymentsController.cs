@@ -6,7 +6,7 @@ namespace Payments.Api.Controllers;
 
 [ApiController]
 [Route("payments")]
-[Authorize(Roles = "Admin")]
+[Authorize(Policy = "payments.access")]
 public sealed class PaymentsController : ControllerBase
 {
     [HttpGet]

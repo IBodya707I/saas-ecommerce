@@ -111,8 +111,31 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateLifetime = true,
             ClockSkew = TimeSpan.FromSeconds(30)
         };
+    })
+    .AddJwtBearer("IdentityServer", options =>
+    {
+        options.Authority = builder.Configuration["IdentityServer:Authority"] ?? "https://localhost:5005";
+        options.Audience = "products_api";
+        options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
     });
-builder.Services.AddAuthorization();
+
+static bool HasScope(Microsoft.AspNetCore.Authorization.AuthorizationHandlerContext ctx, string scope) =>
+    ctx.User.FindAll("scope")
+        .SelectMany(c => c.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        .Contains(scope, StringComparer.Ordinal);
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("products.write", policy =>
+    {
+        policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme, "IdentityServer");
+        policy.RequireAuthenticatedUser();
+        policy.RequireAssertion(ctx =>
+            HasScope(ctx, "products_api") ||
+            ctx.User.IsInRole("Admin") ||
+            ctx.User.IsInRole("Manager"));
+    });
+});
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 

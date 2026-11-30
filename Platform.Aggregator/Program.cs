@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Grpc.Core;
 using Grpc.Net.Client.Configuration;
 using Microsoft.Extensions.Http.Resilience;
+using Platform.Aggregator.Auth;
 using Platform.Aggregator.Clients;
 using Platform.ServiceDefaults;
 using Polly;
@@ -57,10 +58,18 @@ var nonCriticalGrpcRetryPolicy = new MethodConfig
     }
 };
 
+builder.Services.AddTransient<ClientCredentialsAuthHandler>();
+builder.Services.AddHttpClient<IIdentityServerTokenService, IdentityServerTokenService>(client =>
+{
+    var authority = builder.Configuration["IdentityServer:Authority"] ?? "http://identityserver";
+    client.BaseAddress = new Uri(authority);
+});
+
 builder.Services.AddGrpcClient<Orders.Api.Grpc.OrdersService.OrdersServiceClient>(o =>
 {
     o.Address = new Uri("https://orders-api");
 })
+.AddHttpMessageHandler<ClientCredentialsAuthHandler>()
 .ConfigureChannel(channel => channel.ServiceConfig = new ServiceConfig
 {
     MethodConfigs = { criticalGrpcRetryPolicy }
@@ -70,6 +79,7 @@ builder.Services.AddGrpcClient<Catalog.Api.Grpc.CatalogService.CatalogServiceCli
 {
     o.Address = new Uri("https://catalog-api");
 })
+.AddHttpMessageHandler<ClientCredentialsAuthHandler>()
 .ConfigureChannel(channel => channel.ServiceConfig = new ServiceConfig
 {
     MethodConfigs = { criticalGrpcRetryPolicy }
@@ -103,6 +113,7 @@ builder.Services.AddHttpClient<CatalogClient>(client =>
 {
     client.BaseAddress = new Uri("https://catalog-api");
 })
+.AddHttpMessageHandler<ClientCredentialsAuthHandler>()
 .RemoveAllResilienceHandlers()
 .AddStandardResilienceHandler(o =>
 {
