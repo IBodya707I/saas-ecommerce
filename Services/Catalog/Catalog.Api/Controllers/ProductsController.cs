@@ -1,13 +1,16 @@
 using System;
 using System.Diagnostics;
 using System.Linq;
+using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Catalog.Bll.Dtos;
 using Catalog.Bll.Interfaces;
 using FluentValidation;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using Platform.ServiceDefaults.Authorization;
 using ValidationException = Catalog.Domain.Exceptions.ValidationException;
 
 namespace Catalog.Api.Controllers;
@@ -38,6 +41,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpGet]
+    [RequirePermission("products:read")]
     public async Task<ActionResult<PagedResult<ProductDto>>> GetPaged([FromQuery] ProductQuery query, CancellationToken ct)
     {
         if (query.StoreId == Guid.Empty &&
@@ -57,6 +61,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
+    [RequirePermission("products:read")]
     public async Task<ActionResult<ProductDto>> GetById(Guid id, CancellationToken ct)
     {
         var product = await _productService.GetByIdAsync(id, ct);
@@ -64,6 +69,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPost]
+    [RequirePermission("products:create")]
     public async Task<ActionResult<ProductDto>> Create([FromBody] CreateProductDto dto, CancellationToken ct)
     {
         var validation = await _createValidator.ValidateAsync(dto, ct);
@@ -79,15 +85,17 @@ public class ProductsController : ControllerBase
         var sw = Stopwatch.StartNew();
         try
         {
+            var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
             var created = await _productService.CreateAsync(dto, ct);
             activity?.SetTag("product.id", created.Id);
+            activity?.SetTag("product.actor", actorId);
 
             _metrics.ProductUpdated("create");
             _metrics.IncrementActiveProducts();
             _metrics.RecordDuration("create", success: true, sw.Elapsed.TotalMilliseconds);
 
-            _logger.LogInformation("Product {ProductId} created with name '{ProductName}' and price {Price}",
-                created.Id, created.Name, created.Price);
+            _logger.LogInformation("Product {ProductId} created with name '{ProductName}' and price {Price} by {ActorId}",
+                created.Id, created.Name, created.Price, actorId);
 
             return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
         }
@@ -99,6 +107,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
+    [RequirePermission("products:update")]
     public async Task<ActionResult<ProductDto>> Update(Guid id, [FromBody] UpdateProductDto dto, CancellationToken ct)
     {
         var validation = await _updateValidator.ValidateAsync(dto, ct);
@@ -116,12 +125,14 @@ public class ProductsController : ControllerBase
         var sw = Stopwatch.StartNew();
         try
         {
+            var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
             var updated = await _productService.UpdateAsync(id, dto, ct);
 
+            activity?.SetTag("product.actor", actorId);
             _metrics.ProductUpdated("update");
             _metrics.RecordDuration("update", success: true, sw.Elapsed.TotalMilliseconds);
 
-            _logger.LogInformation("Product {ProductId} updated successfully", id);
+            _logger.LogInformation("Product {ProductId} updated successfully by {ActorId}", id, actorId);
 
             return Ok(updated);
         }
@@ -133,6 +144,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPatch("{id:guid}/price")]
+    [RequirePermission("products:update")]
     public async Task<ActionResult<ProductDto>> UpdatePrice(Guid id, [FromBody] UpdateProductPriceDto dto, CancellationToken ct)
     {
         using var activity = ActivitySource.StartActivity("UpdateProductPrice");
@@ -146,6 +158,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPatch("{id:guid}/stock")]
+    [RequirePermission("products:update")]
     public async Task<ActionResult<ProductDto>> AdjustStock(Guid id, [FromBody] AdjustStockDto dto, CancellationToken ct)
     {
         using var activity = ActivitySource.StartActivity("AdjustProductStock");
@@ -158,7 +171,17 @@ public class ProductsController : ControllerBase
         return Ok(updated);
     }
 
+    [HttpPost("{id:guid}/publish")]
+    [RequirePermission("products:publish")]
+    public async Task<IActionResult> Publish(Guid id, CancellationToken ct)
+    {
+        var actor = User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+        var product = await _productService.GetByIdAsync(id, ct);
+        return Ok(new { productId = product.Id, status = "Published", publishedBy = actor, publishedAtUtc = DateTime.UtcNow });
+    }
+
     [HttpDelete("{id:guid}")]
+    [RequirePermission("products:delete")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
         await _productService.DeleteAsync(id, ct);

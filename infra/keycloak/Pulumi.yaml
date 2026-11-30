@@ -1,0 +1,3 @@
+name: keycloak-infra
+runtime: dotnet
+description: Keycloak IAM infrastructure for SaaS E-Commerce (Realm, Resource Servers, Permissions, Clients, Users)

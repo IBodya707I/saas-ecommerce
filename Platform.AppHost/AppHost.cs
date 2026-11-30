@@ -6,6 +6,8 @@ var postgres = builder.AddPostgres("postgres", password:pgPassword)
 
 var ordersDb = postgres.AddDatabase("OrdersDb");
 var catalogDb = postgres.AddDatabase("CatalogDb");
+var identityDb = postgres.AddDatabase("IdentityDb");
+var identityServerDb = postgres.AddDatabase("IdentityServerDb");
 
 var mongo = builder.AddMongoDB("mongo")
     .WithDataVolume();
@@ -19,6 +21,19 @@ var rabbit = builder.AddRabbitMQ("messaging")
     .WithDataVolume()
     .WithManagementPlugin();
 
+var keycloak = builder.AddKeycloak("keycloak", 8080)
+    .WithDataVolume();
+
+var auth = builder.AddProject<Projects.Auth_Api>("auth-api")
+    .WithReference(identityDb)
+    .WaitFor(identityDb)
+    .WithHttpHealthCheck("/health");
+
+var identityServer = builder.AddProject<Projects.Platform_IdentityServer>("identityserver")
+    .WithReference(identityServerDb)
+    .WaitFor(identityServerDb)
+    .WithHttpHealthCheck("/health");
+
 var orders = builder.AddProject<Projects.Orders_Api>("orders-api")
     .WithReference(ordersDb)
     .WaitFor(ordersDb)
@@ -26,6 +41,8 @@ var orders = builder.AddProject<Projects.Orders_Api>("orders-api")
     .WaitFor(redis)
     .WithReference(rabbit)
     .WaitFor(rabbit)
+    .WithReference(identityServer)
+    .WithReference(keycloak)
     .WithHttpHealthCheck("/health");
 
 var catalog = builder.AddProject<Projects.Catalog_Api>("catalog-api")
@@ -35,6 +52,8 @@ var catalog = builder.AddProject<Projects.Catalog_Api>("catalog-api")
     .WaitFor(redis)
     .WithReference(rabbit)
     .WaitFor(rabbit)
+    .WithReference(identityServer)
+    .WithReference(keycloak)
     .WithHttpHealthCheck("/health");
 
 var reviews = builder.AddProject<Projects.Reviews_WebApi>("reviews-api")
@@ -46,9 +65,15 @@ var reviews = builder.AddProject<Projects.Reviews_WebApi>("reviews-api")
     .WaitFor(rabbit)
     .WithHttpHealthCheck("/health");
 
+var payments = builder.AddProject<Projects.Payments_Api>("payments-api")
+    .WithReference(identityServer)
+    .WithReference(keycloak)
+    .WithHttpHealthCheck("/health");
+
 var aggregator = builder.AddProject<Projects.Platform_Aggregator>("aggregator")
     .WithReference(redis)
     .WaitFor(redis)
+    .WithReference(identityServer)
     .WithReference(orders)
     .WaitFor(orders)
     .WithReference(catalog)
@@ -59,10 +84,13 @@ var aggregator = builder.AddProject<Projects.Platform_Aggregator>("aggregator")
 
 var gateway = builder.AddProject<Projects.Platform_ApiGateway>("gateway")
     .WithHttpEndpoint(port: 5000, name: "public")
+    .WithReference(auth)
     .WithReference(orders)
     .WithReference(catalog)
     .WithReference(reviews)
+    .WithReference(payments)
     .WithReference(aggregator)
+    .WithReference(keycloak)
     .WaitFor(aggregator)
     .WithHttpHealthCheck("/health");
 

@@ -1,0 +1,28 @@
+@page
+@model Platform.IdentityServer.Pages.Account.Logout.IndexModel
+@{
+    ViewData["Title"] = "Logout";
+}
+
+<h2>Logout</h2>
+
+@if (Model.ShowSignoutPrompt)
+{
+    <p>Would you like to sign out of IdentityServer?</p>
+    <form method="post">
+        <input type="hidden" asp-for="LogoutId" />
+        <button type="submit">Yes, Sign Out</button>
+    </form>
+}
+else
+{
+    <p>You are now signed out.</p>
+    @if (!string.IsNullOrEmpty(Model.PostLogoutRedirectUri))
+    {
+        <p><a href="@Model.PostLogoutRedirectUri">Return to @(Model.ClientName ?? "application")</a></p>
+    }
+    else
+    {
+        <p><a asp-page="/Index">Back to Home</a></p>
+    }
+}

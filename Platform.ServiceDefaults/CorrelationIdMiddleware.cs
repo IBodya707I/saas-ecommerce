@@ -33,12 +33,23 @@ public class CorrelationIdMiddleware
         }
 
         context.Response.Headers[HeaderName] = value;
-
+         
         using (LogContext.PushProperty("CorrelationId", value.ToString()))
         {
             _logger.LogInformation("Request started {Method} {Path}", context.Request.Method, context.Request.Path);
-            await _next(context);
-            _logger.LogInformation("Request finished with {StatusCode}", context.Response.StatusCode);
+            try
+            {
+                await _next(context);
+                _logger.LogInformation("Request finished with {StatusCode}", context.Response.StatusCode);
+            }
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            {
+                _logger.LogDebug("Request {Method} {Path} was canceled by the client.", context.Request.Method, context.Request.Path);
+                if (!context.Response.HasStarted)
+                {
+                    context.Response.StatusCode = 499; // Client Closed Request
+                }
+            }
         }
     }
 }

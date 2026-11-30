@@ -1,3 +1,4 @@
+using System.Text;
 using Catalog.Api.HealthChecks;
 using Catalog.Api.Middlewares;
 using Catalog.Bll.Interfaces;
@@ -8,8 +9,11 @@ using Catalog.Dal;
 using Catalog.Dal.Repositories;
 using Catalog.Dal.Seeding;
 using FluentValidation;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using Platform.EventBus.Extensions;
+using Platform.ServiceDefaults.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -88,6 +92,61 @@ builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 
 builder.Services.AddControllers();
+
+var jwtSection = builder.Configuration.GetSection("JwtSettings");
+var jwtIssuer = jwtSection["Issuer"] ?? "saas-ecommerce-auth";
+var jwtAudience = jwtSection["Audience"] ?? "saas-ecommerce-clients";
+var jwtSecretKey = jwtSection["SecretKey"] ?? "dev-super-secret-jwt-signing-key-change-in-production-min-32-chars!";
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtIssuer,
+            ValidateAudience = true,
+            ValidAudience = jwtAudience,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecretKey)),
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(30)
+        };
+    })
+    .AddJwtBearer("IdentityServer", options =>
+    {
+        options.Authority = builder.Configuration["IdentityServer:Authority"] ?? "https://localhost:5005";
+        options.Audience = "products_api";
+        options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+    })
+    .AddKeycloakJwtBearer(
+        serviceName: "keycloak",
+        realm: "DevRealmDrivers",
+        authenticationScheme: "Keycloak",
+        configureOptions: options =>
+        {
+            options.Audience = "products-api";
+            options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+        });
+
+static bool HasScope(Microsoft.AspNetCore.Authorization.AuthorizationHandlerContext ctx, string scope) =>
+    ctx.User.FindAll("scope")
+        .SelectMany(c => c.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        .Contains(scope, StringComparer.Ordinal);
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("products.write", policy =>
+    {
+        policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme, "IdentityServer", "Keycloak");
+        policy.RequireAuthenticatedUser();
+        policy.RequireAssertion(ctx =>
+            HasScope(ctx, "products_api") ||
+            ctx.User.IsInRole("Admin") ||
+            ctx.User.IsInRole("Manager"));
+    });
+});
+builder.Services.AddPermissionAuthorization();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -122,6 +181,7 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 app.MapGrpcService<Catalog.Api.Grpc.CatalogGrpcService>();

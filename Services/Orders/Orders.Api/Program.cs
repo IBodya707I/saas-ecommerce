@@ -1,9 +1,12 @@
+using System.Text;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.IdentityModel.Tokens;
 using Orders.Api.HealthChecks;
 using Orders.Api.Middlewares;
 using Orders.Bll.Interfaces;
@@ -11,6 +14,7 @@ using Orders.Bll.Mapping;
 using Orders.Bll.Services;
 using Orders.Dal.Interfaces;
 using Orders.Dal.Repositories;
+using Platform.ServiceDefaults.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -77,6 +81,75 @@ builder.Services.AddAutoMapper(cfg =>
 // 6. Controllers & JSON Configuration
 builder.Services.AddControllers();
 
+// JWT Bearer Authentication
+var jwtSection = builder.Configuration.GetSection("JwtSettings");
+var jwtIssuer = jwtSection["Issuer"] ?? "saas-ecommerce-auth";
+var jwtAudience = jwtSection["Audience"] ?? "saas-ecommerce-clients";
+var jwtSecretKey = jwtSection["SecretKey"] ?? "dev-super-secret-jwt-signing-key-change-in-production-min-32-chars!";
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtIssuer,
+            ValidateAudience = true,
+            ValidAudience = jwtAudience,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecretKey)),
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(30)
+        };
+    })
+    .AddJwtBearer("IdentityServer", options =>
+    {
+        options.Authority = builder.Configuration["IdentityServer:Authority"] ?? "https://localhost:5005";
+        options.Audience = "orders_api";
+        options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+    })
+    .AddKeycloakJwtBearer(
+        serviceName: "keycloak",
+        realm: "DevRealmDrivers",
+        authenticationScheme: "Keycloak",
+        configureOptions: options =>
+        {
+            options.Audience = "orders-api";
+            options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+        });
+
+static bool HasScope(Microsoft.AspNetCore.Authorization.AuthorizationHandlerContext ctx, string scope) =>
+    ctx.User.FindAll("scope")
+        .SelectMany(c => c.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        .Contains(scope, StringComparer.Ordinal);
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("orders.read", policy =>
+    {
+        policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme, "IdentityServer");
+        policy.RequireAuthenticatedUser();
+        policy.RequireAssertion(ctx =>
+            HasScope(ctx, "orders.read") ||
+            HasScope(ctx, "orders_api") ||
+            ctx.User.IsInRole("Admin") ||
+            ctx.User.IsInRole("Manager") ||
+            ctx.User.IsInRole("User"));
+    });
+
+    options.AddPolicy("orders.write", policy =>
+    {
+        policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme, "IdentityServer", "Keycloak");
+        policy.RequireAuthenticatedUser();
+        policy.RequireAssertion(ctx =>
+            HasScope(ctx, "orders.write") ||
+            HasScope(ctx, "orders_api") ||
+            ctx.User.IsInRole("Admin") ||
+            ctx.User.IsInRole("Manager"));
+    });
+});
+builder.Services.AddPermissionAuthorization();
+
 // 7. Centralized ProblemDetails & Domain Exception Handler
 builder.Services.AddProblemDetails(options =>
 {
@@ -125,6 +198,7 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 
+app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 app.MapGrpcService<Orders.Api.Grpc.OrdersGrpcService>();

@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Orders.Bll.Dtos.Orders;
 using Orders.Bll.Interfaces;
+using Platform.ServiceDefaults.Authorization;
 
 namespace Orders.Api.Controllers;
 
@@ -34,6 +37,7 @@ public class OrdersController : ControllerBase
     /// Retrieves a complete order aggregate with items and delivery details.
     /// </summary>
     [HttpGet("{id:guid}")]
+    [RequirePermission("orders:read")]
     [ProducesResponseType(typeof(OrderDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -67,11 +71,21 @@ public class OrdersController : ControllerBase
     /// Retrieves order history for a customer.
     /// </summary>
     [HttpGet("customer/{customerId:guid}")]
+    [Authorize(Policy = "orders.read")]
     [ProducesResponseType(typeof(IReadOnlyList<OrderDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<OrderDto>>> GetByCustomer(
         [FromRoute] Guid customerId,
         CancellationToken ct)
     {
+        var currentUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!User.IsInRole("Admin") &&
+            !User.IsInRole("Manager") &&
+            Guid.TryParse(currentUserId, out var parsedUserId) &&
+            parsedUserId != customerId)
+        {
+            return Forbid();
+        }
+
         var orders = await _orderService.GetByCustomerAsync(customerId, ct);
         return Ok(orders);
     }
@@ -80,6 +94,7 @@ public class OrdersController : ControllerBase
     /// Retrieves paginated orders for a store with optional search and status filters.
     /// </summary>
     [HttpGet("paged")]
+    [RequirePermission("orders:read")]
     [ProducesResponseType(typeof(PagedOrdersResult), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PagedOrdersResult>> GetPaged(
@@ -115,6 +130,7 @@ public class OrdersController : ControllerBase
     /// Retrieves orders filtered by store and status for merchant dashboard.
     /// </summary>
     [HttpGet]
+    [RequirePermission("orders:read")]
     [ProducesResponseType(typeof(IReadOnlyList<OrderDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<OrderDto>>> GetByStoreAndStatus(
         [FromQuery] Guid storeId,
@@ -131,6 +147,7 @@ public class OrdersController : ControllerBase
     /// Coordinates stock deduction, price snapshotting, and logistic details insertion.
     /// </summary>
     [HttpPost]
+    [RequirePermission("orders:create")]
     [ProducesResponseType(typeof(OrderDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -143,6 +160,9 @@ public class OrdersController : ControllerBase
         try
         {
             using var activity = ActivitySource.StartActivity("CreateOrder");
+            var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            activity?.SetTag("order.actor", actorId ?? "guest");
+
             var created = await _orderService.CreateAsync(dto, ct);
 
             activity?.SetTag("order.id", created.Id);
@@ -172,6 +192,7 @@ public class OrdersController : ControllerBase
     /// Validates payment method transitions (Prepaid vs CashOnDelivery).
     /// </summary>
     [HttpPost("{id:guid}/pay")]
+    [RequirePermission("orders:approve")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -208,6 +229,7 @@ public class OrdersController : ControllerBase
     /// Updates the order status enforcing optimistic concurrency and State Machine transitions.
     /// </summary>
     [HttpPut("{id:guid}/status")]
+    [RequirePermission("orders:update")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -218,13 +240,48 @@ public class OrdersController : ControllerBase
         CancellationToken ct)
     {
         using var activity = ActivitySource.StartActivity("ChangeOrderStatus");
+        var actor = User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
         activity?.SetTag("order.id", id);
         activity?.SetTag("order.status", dto.NewStatus);
+        activity?.SetTag("order.actor", actor);
 
         await _orderService.ChangeStatusAsync(id, dto, ct);
 
-        _logger.LogInformation("Order {OrderId} status transitioned to {Status}", id, dto.NewStatus);
+        _logger.LogInformation("Order {OrderId} status transitioned to {Status} by {Actor}", id, dto.NewStatus, actor);
 
         return Ok(new { message = $"Order '{id}' status transitioned to '{dto.NewStatus}'." });
+    }
+
+    [HttpPost("{id:guid}/approve")]
+    [RequirePermission("orders:approve")]
+    public async Task<IActionResult> Approve(
+        [FromRoute] Guid id,
+        [FromQuery] Guid storeId,
+        CancellationToken ct)
+    {
+        var actor = User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+        await _orderService.PayOrderAsync(id, storeId, ct);
+        return Ok(new { orderId = id, status = "Paid", approvedBy = actor });
+    }
+
+    [HttpDelete("{id:guid}")]
+    [RequirePermission("orders:delete")]
+    public async Task<IActionResult> Cancel(
+        [FromRoute] Guid id,
+        [FromQuery] Guid storeId,
+        [FromQuery] int expectedVersion = 1,
+        CancellationToken ct = default)
+    {
+        var actor = User.FindFirstValue(ClaimTypes.Name) ?? User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+        await _orderService.ChangeStatusAsync(id, new ChangeOrderStatusDto
+        {
+            StoreId = storeId,
+            ExpectedVersion = expectedVersion,
+            NewStatus = "Cancelled",
+            ChangedBy = actor,
+            Comment = "Cancelled via DELETE endpoint"
+        }, ct);
+
+        return NoContent();
     }
 }
