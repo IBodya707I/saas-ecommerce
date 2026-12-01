@@ -562,3 +562,14 @@ pulumi up
 | `products:update`, `products:publish` | `admin`, `manager` |
 | `payments:read`, `payments:process`, `payments:refund` | лише `admin` |
 
+---
+
+## 11. Розгортання в Kubernetes (`Aspir8` та ручні маніфести)
+
+Платформа підтримує два способи розгортання у Kubernetes:
+1. **Автоматичний (`aspirate`):** маніфести всієї платформи генеруються з `Platform.AppHost` у `Platform.AppHost/aspirate-output/` (`aspirate init`, `aspirate generate`, `aspirate apply`).
+2. **Ручний (`deploy/k8s/`):** багатоетапні `Dockerfile` для `Catalog.Api` та `Platform.ApiGateway`, `Deployment` (`replicas: 2`, `livenessProbe: /health/live`, `readinessProbe: /health/ready`), `ClusterIP` `Service` та `ConfigMap` (`services__<service>__http__0`).
+
+Секрети не зберігаються в репозиторії й створюються командами `kubectl create secret` перед застосуванням маніфестів (інструкції див. у [deploy/k8s/README.md](deploy/k8s/README.md)).
+
+
