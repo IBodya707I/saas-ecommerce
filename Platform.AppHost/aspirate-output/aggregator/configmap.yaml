@@ -1,0 +1,12 @@
+﻿apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aggregator-env
+data:
+  ASPNETCORE_ENVIRONMENT: "Production"
+  ASPNETCORE_URLS: "http://+:8080"
+  services__redis__tcp__0: "redis:6379"
+  services__identityserver__http__0: "http://identityserver:8080"
+  services__orders-api__http__0: "http://orders-api:8080"
+  services__catalog-api__http__0: "http://catalog-api:8080"
+  services__reviews-api__http__0: "http://reviews-api:8080"

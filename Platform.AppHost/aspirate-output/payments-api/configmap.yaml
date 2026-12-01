@@ -1,0 +1,9 @@
+﻿apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payments-api-env
+data:
+  ASPNETCORE_ENVIRONMENT: "Production"
+  ASPNETCORE_URLS: "http://+:8080"
+  services__identityserver__http__0: "http://identityserver:8080"
+  services__keycloak__http__0: "http://keycloak:8080"
